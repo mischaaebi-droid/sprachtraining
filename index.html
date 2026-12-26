@@ -115,6 +115,7 @@ const sentences=[
 ];
 const positionKey="lesetraining-random-v3";
 const rate=0.23; // Langsame, natürliche Sprachausgabe.
+const highlightLeadMs=550; // Handy: geschätztes nächstes Wort etwas früher markieren.
 const sentenceEl=document.getElementById("sentence");
 const statusEl=document.getElementById("status");
 function shuffleOrder(previous=-1){
@@ -206,20 +207,30 @@ function speak(){
   const baseDurations=words.map(w=>estimateWordMs(w.textContent));
   const estimatedTotal=baseDurations.reduce((sum,d)=>sum+d,0);
   const scale=timingScale(timingId);
-  let actualStart=null,estimatedStarted=false,hasRealBoundaries=false;
+  const userAgent=typeof navigator!=="undefined"?navigator.userAgent||"":"";
+  const mobileTiming=/Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)||(/Macintosh/i.test(userAgent)&&typeof navigator!=="undefined"&&navigator.maxTouchPoints>1);
+  // Absolute Sollzeiten verhindern, dass sich Timer-Verzögerungen summieren.
+  const timingFactor=mobileTiming ? .95 : 1;
+  const lead=mobileTiming ? highlightLeadMs : 0;
+  const offsets=[0];
+  baseDurations.forEach(d=>offsets.push(offsets[offsets.length-1]+d*scale*timingFactor));
+  let actualStart=null,estimatedStarted=false,hasRealBoundaries=false,anchor=null,activeIndex=-1;
   function markWord(i){
     if(token!==speechToken||i<0||i>=words.length)return;
-    clearHighlight();words[i].classList.add("current");
+    activeIndex=i;clearHighlight();words[i].classList.add("current");
   }
   function scheduleEstimate(i){
     if(token!==speechToken||hasRealBoundaries||i>=words.length)return;
-    markWord(i);
-    if(i+1<words.length){highlightTimer=setTimeout(()=>{highlightTimer=null;scheduleEstimate(i+1);},Math.max(100,baseDurations[i]*scale));}
+    if(highlightTimer!==null){clearTimeout(highlightTimer);highlightTimer=null;}
+    if(i+1<words.length){
+      const target=anchor+offsets[i+1]-lead;
+      highlightTimer=setTimeout(()=>{highlightTimer=null;markWord(i+1);scheduleEstimate(i+1);},Math.max(100,target-Date.now()));
+    }
   }
   function beginEstimate(){
     if(token!==speechToken||hasRealBoundaries)return;
-    if(highlightTimer!==null){clearTimeout(highlightTimer);highlightTimer=null;}
-    estimatedStarted=true;scheduleEstimate(0);
+    if(mobileTiming&&estimatedStarted&&activeIndex>0)return;
+    estimatedStarted=true;anchor=Date.now();markWord(0);scheduleEstimate(0);
   }
   u.onstart=()=>{
     if(token!==speechToken)return;
@@ -231,12 +242,15 @@ function speak(){
     if(token!==speechToken||typeof e.charIndex!=="number")return;
     const i=ranges.findIndex(r=>r.start<=e.charIndex&&e.charIndex<r.end);
     if(i<0)return;
-    if(i>0){
-      // Sobald echte Grenzen mitten im Satz eintreffen, sind diese präziser.
-      hasRealBoundaries=true;clearHighlightTimers();
-    }else if(!estimatedStarted&&!hasRealBoundaries){
-      beginEstimate();
+    if(mobileTiming){
+      // Eine verspätete Wortgrenze darf die Markierung nicht zurückspringen lassen.
+      // Falls echte Grenzen der Schätzung voraus sind, korrigieren wir nach vorne.
+      if(!estimatedStarted)beginEstimate();
+      if(i>activeIndex){anchor=Date.now()-offsets[i];markWord(i);scheduleEstimate(i);}
+      return;
     }
+    if(i>0){hasRealBoundaries=true;clearHighlightTimers();}
+    else if(!estimatedStarted&&!hasRealBoundaries)beginEstimate();
     markWord(i);
   };
   u.onend=()=>{
@@ -247,7 +261,8 @@ function speak(){
   function fail(){if(token!==speechToken)return;stopSpeech();statusEl.textContent="Bitte nochmals auf «Satz vorlesen» tippen.";}
   u.onerror=fail;
   // Falls ein Browser auch den Start nicht meldet, visuell trotzdem beginnen.
-  startWatchdog=setTimeout(()=>{startWatchdog=null;if(!estimatedStarted&&!hasRealBoundaries)beginEstimate();},650);
+  if(mobileTiming)markWord(0);
+  startWatchdog=setTimeout(()=>{startWatchdog=null;if(!estimatedStarted&&!hasRealBoundaries)beginEstimate();},mobileTiming?200:650);
   try{window.speechSynthesis.speak(u);}catch(e){fail();}
 }
 function next(){
