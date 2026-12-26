@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f5ef">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Lesetraining</title>
+<style>
+:root{color-scheme:light;--paper:#f5f5ef;--ink:#172c36;--blue:#16568d;--green:#166b49;--line:#d3dcd9}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;background:var(--paper);color:var(--ink);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{overflow:hidden;overscroll-behavior:none}
+#app{height:100vh;height:100dvh;width:100%;max-width:650px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:grid;grid-template-rows:minmax(0,1.08fr) minmax(0,1fr) minmax(0,1fr);gap:12px;overflow:hidden}
+.sentence-card{background:white;border:2px solid var(--line);border-radius:22px;padding:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;text-align:center;min-height:0}
+.sentence{margin:0;font-size:clamp(27px,7.7vw,46px);font-weight:700;line-height:1.32;letter-spacing:-.025em;overflow-wrap:normal;hyphens:none;text-wrap:balance}
+.word{display:inline;border-radius:5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.word.current{background:#ffe083;color:#332400;outline:3px solid #ffe083}
+.status{margin:0;font-size:15px;font-weight:600;color:#855015;line-height:1.3}
+.status:empty{display:none}
+.action{border:0;border-radius:23px;width:100%;height:100%;min-height:0;color:white;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:8px 12px;font-family:inherit;font-size:clamp(25px,7.7vw,39px);font-weight:750;line-height:1.12;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.action svg{width:clamp(32px,10vw,47px);height:clamp(32px,10vw,47px);flex:none;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.action:focus-visible{outline:4px solid #df8c21;outline-offset:2px}
+.action:active{transform:scale(.985)}
+.blue{background:var(--blue)}.green{background:var(--green)}
+@media(max-height:570px){#app{gap:8px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(8px,env(safe-area-inset-bottom))}.action{gap:6px;border-radius:19px}.sentence-card{padding:8px 10px;border-radius:19px}}
+@media(orientation:landscape) and (max-height:500px){#app{max-width:950px;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}.sentence-card{grid-column:1/-1}.action{flex-direction:row}.sentence{font-size:clamp(27px,5vw,46px)}}
+</style>
+</head>
+<body>
+<main id="app" aria-label="Lesetraining">
+  <div class="sentence-card">
+    <p id="sentence" class="sentence" aria-live="polite"></p>
+    <p id="status" class="status" role="status"></p>
+  </div>
+  <button id="speak" class="action blue" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 8a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14"/></svg><span>Satz vorlesen</span></button>
+  <button id="next" class="action green" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-7 7 7-7 7"/></svg><span>Nächster Satz</span></button>
+</main>
+<script>
+"use strict";
+const sentences=[
+  "Der Mann liest ein Buch.",
+  "Die Frau kocht.",
+  "Der Hund schläft.",
+  "Das Kind lacht.",
+  "Die Tür ist offen.",
+  "Der Bus fährt.",
+  "Es regnet draussen.",
+  "Das Glas ist leer.",
+  "Der Kaffee ist heiss.",
+  "Die Katze frisst.",
+  "Anna kauft Brot.",
+  "Peter trinkt Wasser.",
+  "Die Lampe brennt.",
+  "Der Apfel ist rot.",
+  "Die Uhr steht still.",
+  "Hans schreibt einen Brief.",
+  "Der Mann öffnet die Tür.",
+  "Die Frau liest ein Buch.",
+  "Der Zug fährt nach Bern.",
+  "Auf dem Tisch liegt Brot.",
+  "Das Velo steht im Keller.",
+  "Maria trägt einen Hut.",
+  "Der Hund sitzt im Garten.",
+  "Der Schlüssel liegt hier.",
+  "Paul hört Musik.",
+  "Die Sonne scheint hell.",
+  "Der Mann wartet am Bahnhof.",
+  "Das Fenster ist geschlossen.",
+  "Heute ist es kalt.",
+  "Morgen kommt der Arzt.",
+  "Die Suppe ist warm.",
+  "Das Handy liegt auf dem Bett.",
+  "Max fährt mit dem Bus.",
+  "Die Frau trägt eine Tasche.",
+  "Am Freitag kommt Besuch.",
+  "Lena isst einen Apfel.",
+  "Der Stuhl steht am Fenster.",
+  "Der Garten ist gross.",
+  "Paul geht zur Post.",
+  "Die Zeitung liegt im Briefkasten.",
+  "Der Kaffee steht auf dem Tisch.",
+  "Das Brot ist frisch.",
+  "Eva braucht eine Brille.",
+  "Die Katze sitzt auf dem Sofa.",
+  "Samuel macht Fortschritte",
+  "Am Abend läuft das Radio.",
+  "Der Mann nimmt den Schirm.",
+  "Anna schliesst das Fenster.",
+  "Das Wasser ist kalt.",
+  "Im Garten blühen Rosen.",
+  "Der Brief ist für Maria.",
+  "Die Milch steht im Kühlschrank.",
+  "Ich denke, also bin ich",
+  "Das Auto steht vor dem Haus.",
+  "Heute ruft Anna ihre Mutter an.",
+  "Puer librum legit.",
+  "Der Zug kommt um neun Uhr.",
+  "Die Frau legt die Brille ab.",
+  "Der Mann man erhebt sich",
+  "Zum Mittagessen gibt es Suppe.",
+  "Der Nachbar mäht den Rasen.",
+  "Eva wartet vor der Apotheke.",
+  "Heute fährt kein Bus.",
+  "Der erste Zug ist verspätet.",
+  "Rudenz dekoriert den Tisch",
+  "Hans zieht die Jacke an.",
+  "Die Mutter hat viel Geduld.",
+  "Am Samstag backt Eva Kuchen.",
+  "Johann Wolfgang Goethe schreibt ein Gedicht.",
+  "Das Gemüse liegt im Korb.",
+  "Peter findet seine Brille.",
+  "Der Hund folgt seinem Herrn."
+];
+const positionKey="lesetraining-random-v3";
+const rate=0.23; // Langsame, natürliche Sprachausgabe.
+const sentenceEl=document.getElementById("sentence");
+const statusEl=document.getElementById("status");
+function shuffleOrder(previous=-1){
+  const list=sentences.map((_,i)=>i);
+  for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]];}
+  if(list.length>1&&list[0]===previous){const j=1+Math.floor(Math.random()*(list.length-1));[list[0],list[j]]=[list[j],list[0]];}
+  return list;
+}
+let order=shuffleOrder(),position=0,speechToken=0,currentSpeech=null;
+try{
+  const saved=JSON.parse(localStorage.getItem(positionKey)||"null");
+  if(saved&&Array.isArray(saved.order)&&saved.order.length===sentences.length&&new Set(saved.order).size===sentences.length&&saved.order.every(i=>Number.isInteger(i)&&i>=0&&i<sentences.length)&&Number.isInteger(saved.position)&&saved.position>=0&&saved.position<sentences.length){order=saved.order;position=saved.position;}
+}catch(e){}
+let index=order[position];
+function savePosition(){try{localStorage.setItem(positionKey,JSON.stringify({order,position}));}catch(e){}}
+function clearHighlight(){sentenceEl.querySelectorAll(".word.current").forEach(w=>w.classList.remove("current"));}
+function stopSpeech(){speechToken++;clearHighlight();if("speechSynthesis" in window)window.speechSynthesis.cancel();currentSpeech=null;}
+function render(){
+  sentenceEl.replaceChildren();
+  const sentence=sentences[index];
+  for(const match of sentence.matchAll(/\S+/g)){
+    if(sentenceEl.childNodes.length)sentenceEl.append(document.createTextNode(" "));
+    const w=document.createElement("span");w.className="word";w.textContent=match[0];w.dataset.start=match.index;w.dataset.end=match.index+match[0].length;sentenceEl.append(w);
+  }
+  statusEl.textContent="";
+}
+// Browser liefern keinen einheitlichen Geschlechtswert. Bekannte deutsche
+// Stimmnamen und ausdrückliche Kennzeichnungen in Namen/URI dienen zur Auswahl.
+const femaleVoiceNames=new Set(["anna","helena","petra","katja","hedda","amala","leni","marlene","klara","elisabeth","vicki","female","woman","weiblich","frau"]);
+const maleVoiceNames=new Set(["markus","martin","yannick","stefan","conrad","killian","jan","hans","klaus","matthias","male","man","mann","mannlich"]);
+function voiceGender(voice){
+  const parts=((voice.name||"")+" "+(voice.voiceURI||"")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").split(/[^a-z0-9]+/);
+  const female=parts.some(p=>femaleVoiceNames.has(p));
+  const male=parts.some(p=>maleVoiceNames.has(p));
+  return female&&!male?"female":male&&!female?"male":"unknown";
+}
+function randomFrom(voices){return voices[Math.floor(Math.random()*voices.length)]||null;}
+function preferredVoice(voices){
+  const swiss=voices.filter(v=>/^de[-_]CH$/i.test(v.lang));
+  const german=voices.filter(v=>/^de[-_]DE$/i.test(v.lang));
+  return randomFrom(swiss.length?swiss:german.length?german:voices);
+}
+function chooseVoice(voices){
+  const german=voices.filter(v=>/^de(?:[-_]|$)/i.test(v.lang));
+  const female=german.filter(v=>voiceGender(v)==="female");
+  const male=german.filter(v=>voiceGender(v)==="male");
+  // Bei zwei erkannten Geschlechtern gleich grosse Wahrscheinlichkeit pro Gruppe.
+  if(female.length&&male.length)return preferredVoice(Math.random()<0.5?female:male);
+  // Unbekannte Namen können weitere Stimmen sein. Alle deutschen Stimmen nutzen,
+  // wenn das Gerät keinen eindeutig erkennbaren weiblich-männlichen Mix anbietet.
+  return randomFrom(german);
+}
+function speak(){
+  stopSpeech();statusEl.textContent="";
+  if(!("speechSynthesis" in window)||typeof SpeechSynthesisUtterance==="undefined"){statusEl.textContent="Vorlesen ist in diesem Browser nicht verfügbar.";return;}
+  const token=speechToken;
+  const words=Array.from(sentenceEl.querySelectorAll(".word"));
+  const spokenText=sentences[index];
+  const ranges=words.map(w=>({w,start:Number(w.dataset.start),end:Number(w.dataset.end)}));
+  const voices=window.speechSynthesis.getVoices();
+  const voice=chooseVoice(voices);
+  const u=new SpeechSynthesisUtterance(spokenText);
+  if(voice){u.voice=voice;u.lang=voice.lang;}else{u.lang="de-DE";}
+  u.rate=rate;u.pitch=1;currentSpeech=u;
+  u.onboundary=e=>{
+    if(token!==speechToken||typeof e.charIndex!=="number")return;
+    const active=ranges.find(r=>r.start<=e.charIndex&&e.charIndex<r.end);
+    if(active){clearHighlight();active.w.classList.add("current");}
+  };
+  u.onend=()=>{if(token===speechToken){clearHighlight();currentSpeech=null;}};
+  function fail(){if(token!==speechToken)return;stopSpeech();statusEl.textContent="Bitte nochmals auf «Satz vorlesen» tippen.";}
+  u.onerror=fail;
+  try{window.speechSynthesis.speak(u);}catch(e){fail();}
+}
+function next(){
+  stopSpeech();
+  position++;
+  if(position>=order.length){order=shuffleOrder(index);position=0;}
+  index=order[position];
+  savePosition();
+  render();
+}
+document.getElementById("speak").addEventListener("click",speak);
+document.getElementById("next").addEventListener("click",next);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSpeech();});
+if("speechSynthesis" in window)window.speechSynthesis.getVoices();
+savePosition();
+render();
+</script>
+</body>
+</html>
