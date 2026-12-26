@@ -124,6 +124,7 @@ function shuffleOrder(previous=-1){
   return list;
 }
 let order=shuffleOrder(),position=0,speechToken=0,currentSpeech=null;
+let highlightTimer=null,startWatchdog=null;
 try{
   const saved=JSON.parse(localStorage.getItem(positionKey)||"null");
   if(saved&&Array.isArray(saved.order)&&saved.order.length===sentences.length&&new Set(saved.order).size===sentences.length&&saved.order.every(i=>Number.isInteger(i)&&i>=0&&i<sentences.length)&&Number.isInteger(saved.position)&&saved.position>=0&&saved.position<sentences.length){order=saved.order;position=saved.position;}
@@ -131,7 +132,11 @@ try{
 let index=order[position];
 function savePosition(){try{localStorage.setItem(positionKey,JSON.stringify({order,position}));}catch(e){}}
 function clearHighlight(){sentenceEl.querySelectorAll(".word.current").forEach(w=>w.classList.remove("current"));}
-function stopSpeech(){speechToken++;clearHighlight();if("speechSynthesis" in window)window.speechSynthesis.cancel();currentSpeech=null;}
+function clearHighlightTimers(){
+  if(highlightTimer!==null){clearTimeout(highlightTimer);highlightTimer=null;}
+  if(startWatchdog!==null){clearTimeout(startWatchdog);startWatchdog=null;}
+}
+function stopSpeech(){speechToken++;clearHighlightTimers();clearHighlight();if("speechSynthesis" in window)window.speechSynthesis.cancel();currentSpeech=null;}
 function render(){
   sentenceEl.replaceChildren();
   const sentence=sentences[index];
@@ -167,6 +172,24 @@ function chooseVoice(voices){
   // wenn das Gerät keinen eindeutig erkennbaren weiblich-männlichen Mix anbietet.
   return randomFrom(german);
 }
+// Ersatz für Browser, die keine Wortgrenzen melden (insbesondere manche Handy-Stimmen).
+// Die Schätzung wird nach jedem vollständig vorgelesenen Satz pro Stimme und Tempo angepasst.
+const timingKey="lesetraining-word-timing-v1";
+let timingCache={};
+try{const saved=JSON.parse(localStorage.getItem(timingKey)||"{}");if(saved&&typeof saved==="object"&&!Array.isArray(saved))timingCache=saved;}catch(e){}
+function estimateWordMs(text){
+  const letters=text.replace(/[^\p{L}\p{N}]/gu,"");
+  return (140+45*Math.max(1,letters.length))/Math.max(.1,rate);
+}
+function voiceTimingKey(voice){return (voice?.voiceURI||voice?.name||voice?.lang||"de-DE")+"|"+rate;}
+function timingScale(key){const n=Number(timingCache[key]);return Number.isFinite(n)&&n>=.2&&n<=4?n:1;}
+function rememberTiming(key,actual,estimate){
+  const scale=actual/estimate;
+  if(!Number.isFinite(scale)||scale<.2||scale>4)return;
+  const prior=Number(timingCache[key]);
+  timingCache[key]=Number.isFinite(prior)&&prior>=.2&&prior<=4?prior*.55+scale*.45:scale;
+  try{localStorage.setItem(timingKey,JSON.stringify(timingCache));}catch(e){}
+}
 function speak(){
   stopSpeech();statusEl.textContent="";
   if(!("speechSynthesis" in window)||typeof SpeechSynthesisUtterance==="undefined"){statusEl.textContent="Vorlesen ist in diesem Browser nicht verfügbar.";return;}
@@ -179,14 +202,52 @@ function speak(){
   const u=new SpeechSynthesisUtterance(spokenText);
   if(voice){u.voice=voice;u.lang=voice.lang;}else{u.lang="de-DE";}
   u.rate=rate;u.pitch=1;currentSpeech=u;
+  const timingId=voiceTimingKey(voice);
+  const baseDurations=words.map(w=>estimateWordMs(w.textContent));
+  const estimatedTotal=baseDurations.reduce((sum,d)=>sum+d,0);
+  const scale=timingScale(timingId);
+  let actualStart=null,estimatedStarted=false,hasRealBoundaries=false;
+  function markWord(i){
+    if(token!==speechToken||i<0||i>=words.length)return;
+    clearHighlight();words[i].classList.add("current");
+  }
+  function scheduleEstimate(i){
+    if(token!==speechToken||hasRealBoundaries||i>=words.length)return;
+    markWord(i);
+    if(i+1<words.length){highlightTimer=setTimeout(()=>{highlightTimer=null;scheduleEstimate(i+1);},Math.max(100,baseDurations[i]*scale));}
+  }
+  function beginEstimate(){
+    if(token!==speechToken||hasRealBoundaries)return;
+    if(highlightTimer!==null){clearTimeout(highlightTimer);highlightTimer=null;}
+    estimatedStarted=true;scheduleEstimate(0);
+  }
+  u.onstart=()=>{
+    if(token!==speechToken)return;
+    actualStart=Date.now();
+    if(startWatchdog!==null){clearTimeout(startWatchdog);startWatchdog=null;}
+    beginEstimate();
+  };
   u.onboundary=e=>{
     if(token!==speechToken||typeof e.charIndex!=="number")return;
-    const active=ranges.find(r=>r.start<=e.charIndex&&e.charIndex<r.end);
-    if(active){clearHighlight();active.w.classList.add("current");}
+    const i=ranges.findIndex(r=>r.start<=e.charIndex&&e.charIndex<r.end);
+    if(i<0)return;
+    if(i>0){
+      // Sobald echte Grenzen mitten im Satz eintreffen, sind diese präziser.
+      hasRealBoundaries=true;clearHighlightTimers();
+    }else if(!estimatedStarted&&!hasRealBoundaries){
+      beginEstimate();
+    }
+    markWord(i);
   };
-  u.onend=()=>{if(token===speechToken){clearHighlight();currentSpeech=null;}};
+  u.onend=()=>{
+    if(token!==speechToken)return;
+    clearHighlightTimers();clearHighlight();currentSpeech=null;
+    if(actualStart!==null)rememberTiming(timingId,Date.now()-actualStart,estimatedTotal);
+  };
   function fail(){if(token!==speechToken)return;stopSpeech();statusEl.textContent="Bitte nochmals auf «Satz vorlesen» tippen.";}
   u.onerror=fail;
+  // Falls ein Browser auch den Start nicht meldet, visuell trotzdem beginnen.
+  startWatchdog=setTimeout(()=>{startWatchdog=null;if(!estimatedStarted&&!hasRealBoundaries)beginEstimate();},650);
   try{window.speechSynthesis.speak(u);}catch(e){fail();}
 }
 function next(){
