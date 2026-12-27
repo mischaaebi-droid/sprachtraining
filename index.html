@@ -26,6 +26,7 @@ body{overflow:hidden;overscroll-behavior:none}
 .blue{background:var(--blue)}.green{background:var(--green)}
 @media(max-height:570px){#app{gap:8px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(8px,env(safe-area-inset-bottom))}.action{gap:6px;border-radius:19px}.sentence-card{padding:8px 10px;border-radius:19px}}
 @media(orientation:landscape) and (max-height:500px){#app{max-width:950px;grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}.sentence-card{grid-column:1/-1}.action{flex-direction:row}.sentence{font-size:clamp(27px,5vw,46px)}}
+.app-version{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(1px,env(safe-area-inset-bottom));font-size:10px;line-height:11px;color:#52636a;background:var(--paper);pointer-events:none;z-index:2}
 </style>
 </head>
 <body>
@@ -37,6 +38,7 @@ body{overflow:hidden;overscroll-behavior:none}
   <button id="speak" class="action blue" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16 8a6 6 0 0 1 0 8m2-11a10 10 0 0 1 0 14"/></svg><span>Satz vorlesen</span></button>
   <button id="next" class="action green" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-7 7 7-7 7"/></svg><span>Nächster Satz</span></button>
 </main>
+<small id="app-version" class="app-version">Version 1.0.0</small>
 <script>
 "use strict";
 const sentences=[
@@ -280,6 +282,54 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSpeech(
 if("speechSynthesis" in window)window.speechSynthesis.getVoices();
 savePosition();
 render();
+</script>
+<script>
+(() => {
+  "use strict";
+  const APP_VERSION = "1.0.0";
+  document.getElementById("app-version").textContent = "Version " + APP_VERSION;
+  if (!/^https?:$/.test(location.protocol)) return;
+  let checking = false;
+  function newer(remote, local) {
+    const a = remote.split(".").map(Number), b = local.split(".").map(Number);
+    for (let i = 0; i < 3; i++) {
+      if (a[i] !== b[i]) return a[i] > b[i];
+    }
+    return false;
+  }
+  async function checkVersion() {
+    if (checking) return;
+    checking = true;
+    try {
+      const url = new URL("version.json", location.href);
+      url.searchParams.set("_", Date.now());
+      const response = await fetch(url, {cache: "no-store"});
+      if (!response.ok) return;
+      const {version} = await response.json();
+      if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version) || !newer(version, APP_VERSION)) return;
+      const target = new URL("index.html", location.href);
+      target.search = location.search;
+      target.hash = location.hash;
+      // Avoid a reload loop if the hosting deployment is not yet complete.
+      if (target.searchParams.get("v") === version) {
+        const last = Number(target.searchParams.get("_update"));
+        if (Date.now() - last < 60000) return;
+      }
+      target.searchParams.set("v", version);
+      target.searchParams.set("_update", Date.now());
+      location.replace(target.href);
+    } catch (_) {
+      // Offline or temporarily unavailable: keep the current app usable.
+    } finally { checking = false; }
+  }
+  checkVersion();
+  setInterval(checkVersion, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) checkVersion();
+  });
+  window.addEventListener("online", checkVersion);
+  window.addEventListener("pageshow", event => { if (event.persisted) checkVersion(); });
+})();
 </script>
 </body>
 </html>
